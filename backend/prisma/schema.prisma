@@ -1,0 +1,147 @@
+generator client {
+  provider = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [postgis, pg_stat_statements, pgcrypto, supabase_vault, uuid_ossp(map: "uuid-ossp")]
+}
+
+enum UserRole {
+  OWNER
+  RENTER
+  BOTH
+  ADMIN
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole
+  ratingAvg    Float    @default(0)
+  createdAt    DateTime @default(now())
+
+  listings      Listing[]
+  bookings      Booking[]       @relation("BookingRenter")
+  reviewsWritten Review[]       @relation("ReviewAuthor")
+  reviewsReceived Review[]      @relation("ReviewTarget")
+  messagesSent  Message[]
+  notifications Notification[]
+}
+
+enum ListingCategory {
+  EQUIPMENT
+  VEHICLE
+}
+
+enum ListingStatus {
+  DRAFT
+  PUBLISHED
+  UNPUBLISHED
+}
+
+model Listing {
+  id            String          @id @default(uuid())
+  ownerId       String
+  owner         User            @relation(fields: [ownerId], references: [id])
+  title         String
+  description   String
+  thumbnailUrl  String?
+  category      ListingCategory
+  pricePerDay   Decimal
+  depositAmount Decimal
+  status        ListingStatus   @default(DRAFT)
+  
+  // PostGIS geometry fields
+  location      Unsupported("geometry(Point,4326)")?
+  geofence      Unsupported("geometry(Polygon,4326)")?
+  
+  createdAt     DateTime        @default(now())
+
+  bookings      Booking[]
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  PAID
+  ACTIVE
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+model Booking {
+  id            String        @id @default(uuid())
+  listingId     String
+  listing       Listing       @relation(fields: [listingId], references: [id])
+  renterId      String
+  renter        User          @relation("BookingRenter", fields: [renterId], references: [id])
+  startDate     DateTime
+  endDate       DateTime
+  status        BookingStatus @default(PENDING_PAYMENT)
+  totalAmount   Decimal
+  depositAmount Decimal
+  createdAt     DateTime      @default(now())
+
+  payment       Payment?
+  reviews       Review[]
+  messages      Message[]
+}
+
+enum PaymentStatus {
+  CREATED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id                String        @id @default(uuid())
+  bookingId         String        @unique
+  booking           Booking       @relation(fields: [bookingId], references: [id])
+  razorpayOrderId   String?       @unique
+  razorpayPaymentId String?       @unique
+  razorpaySignature String?
+  status            PaymentStatus @default(CREATED)
+  rawWebhookPayload Json?
+  createdAt         DateTime      @default(now())
+}
+
+model Review {
+  id         String   @id @default(uuid())
+  bookingId  String
+  booking    Booking  @relation(fields: [bookingId], references: [id])
+  reviewerId String
+  reviewer   User     @relation("ReviewAuthor", fields: [reviewerId], references: [id])
+  revieweeId String
+  reviewee   User     @relation("ReviewTarget", fields: [revieweeId], references: [id])
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  @@unique([bookingId, reviewerId])
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  bookingId String
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id])
+  content   String
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  type      String
+  payload   Json
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+}
